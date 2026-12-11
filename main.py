@@ -67,6 +67,18 @@ class Renderer:
             x += x_inc
             y += y_inc
 
+    def draw_rect_outline(self, x, y, w, h, rgb, thickness):
+        self.draw_line(x, y, x + w, y, rgb, thickness)
+        self.draw_line(x + w, y, x + w, y + h, rgb, thickness)
+        self.draw_line(x + w, y + h, x, y + h, rgb, thickness)
+        self.draw_line(x, y + h, x, y, rgb, thickness)
+
+    def draw_polygon_outline(self, points, rgb, thickness):
+        for i in range(len(points)):
+            p1 = points[i]
+            p2 = points[(i + 1) % len(points)]
+            self.draw_line(p1[0], p1[1], p2[0], p2[1], rgb, thickness)
+
     def fill_polygon(self, points, rgb):
         # Scanline fill
         min_y = min(p[1] for p in points)
@@ -89,11 +101,11 @@ def verify(pixels):
     # Sample coordinates (assuming 1024x1024)
     probes = {
         "cherry_red": (200, 500),
-        "sponge_yellow": (500, 650),
+        "sponge_yellow": (525, 600),
         "blue_cap": (847, 455),
-        "cheese_yellow": (450, 140),
-        "egg_cream": (130, 140),
-        "slice_eye": (900, 720),
+        "cheese_yellow": (450, 400),
+        "egg_cream": (130, 390),
+        "slice_eye": (900, 650),
     }
     
     print("Pixel probe results:")
@@ -127,16 +139,41 @@ def draw_scene():
     R.fill_rect(60*scale, 60*scale, (1024-120)*scale, (1024-120)*scale, DARK_NAVY)
 
     # 10. Light cone
-    light_poly = [(512*scale, 95*scale), (350*scale, 600*scale), (674*scale, 600*scale)]
-    R.fill_polygon(light_poly, YELLOW)
+    # Apex (512, 95), Base at 760, width ~560
+    # Soften with 3 layered shades
+    for i in range(3):
+        # Slightly different shapes/colors
+        shade_poly = [(512*scale, 95*scale), (231*scale + i*20*scale, 760*scale), (793*scale - i*20*scale, 760*scale)]
+        shade_color = (255, 250, 200 + i*10)
+        R.fill_polygon(shade_poly, shade_color)
+    
+    # Glowing bulb
+    R.fill_ellipse(512*scale, 95*scale, 25*scale, 25*scale, (255, 255, 200))
     
     # 7. Upper-shelf items
-    R.fill_rect(100*scale, 100*scale, 200*scale, 80*scale, WHITE) # Egg carton
+    # Egg carton
+    R.fill_rect(100*scale, 350*scale, 200*scale, 80*scale, WHITE)
+    R.draw_rect_outline(100*scale, 350*scale, 200*scale, 80*scale, BLACK, 6*scale)
     for i in range(3):
-        R.fill_ellipse((130+i*60)*scale, 140*scale, 20*scale, 25*scale, (250, 240, 230))
-    R.fill_polygon([(400*scale, 100*scale), (500*scale, 100*scale), (450*scale, 180*scale)], (255, 230, 50)) # Cheese
-    R.fill_rect(600*scale, 100*scale, 80*scale, 100*scale, (200, 200, 200)) # Jar 1
-    R.fill_rect(700*scale, 100*scale, 80*scale, 100*scale, (200, 200, 200)) # Jar 2
+        R.fill_ellipse((130+i*60)*scale, 390*scale, 20*scale, 25*scale, (250, 240, 230))
+    # Cheese
+    cheese_poly = [(400*scale, 350*scale), (500*scale, 350*scale), (450*scale, 430*scale)]
+    R.fill_polygon(cheese_poly, (255, 230, 50))
+    R.draw_polygon_outline(cheese_poly, BLACK, 6*scale)
+    # Cheese holes
+    R.fill_ellipse(420*scale, 370*scale, 10*scale, 10*scale, (200, 180, 0))
+    R.fill_ellipse(460*scale, 390*scale, 8*scale, 8*scale, (200, 180, 0))
+    R.fill_ellipse(440*scale, 410*scale, 12*scale, 12*scale, (200, 180, 0))
+    # Jar 1
+    R.fill_rect(600*scale, 330*scale, 80*scale, 100*scale, (200, 200, 200))
+    R.fill_rect(610*scale, 340*scale, 60*scale, 80*scale, (255, 100, 100)) # Content
+    R.fill_rect(620*scale, 310*scale, 40*scale, 20*scale, (100, 100, 100)) # Lid
+    R.draw_rect_outline(600*scale, 330*scale, 80*scale, 100*scale, BLACK, 6*scale)
+    # Jar 2
+    R.fill_rect(700*scale, 330*scale, 80*scale, 100*scale, (200, 200, 200))
+    R.fill_rect(710*scale, 340*scale, 60*scale, 80*scale, (100, 255, 100)) # Content
+    R.fill_rect(720*scale, 310*scale, 40*scale, 20*scale, (100, 100, 100)) # Lid
+    R.draw_rect_outline(700*scale, 330*scale, 80*scale, 100*scale, BLACK, 6*scale)
     
     # 9. Shelves
     R.fill_rect(90*scale, 430*scale, 844*scale, 20*scale, (180, 180, 180))
@@ -150,11 +187,18 @@ def draw_scene():
 
     # 5. Cake
     R.fill_ellipse(360*scale, 745*scale, 265*scale, 52*scale, (150, 150, 150)) # Plate
+    R.draw_ellipse_outline(360*scale, 745*scale, 265*scale, 52*scale, BLACK, 6*scale)
+    
+    # Cake body
     R.fill_rect(140*scale, 560*scale, 440*scale, 175*scale, CAKE_PINK)
+    R.draw_rect_outline(140*scale, 560*scale, 440*scale, 175*scale, BLACK, 6*scale)
     R.fill_ellipse(360*scale, 560*scale, 220*scale, 95*scale, CAKE_TOP)
     
-    # 3. Sponge face
-    R.fill_polygon([(470*scale, 560*scale), (580*scale, 560*scale), (580*scale, 735*scale), (470*scale, 735*scale)], SPONGE_YELLOW)
+    # 3. Sponge face (notch)
+    # Triangular cut: (470, 560) to (580, 560) to (525, 650)
+    notch_poly = [(470*scale, 560*scale), (580*scale, 560*scale), (525*scale, 650*scale)]
+    R.fill_polygon(notch_poly, SPONGE_YELLOW)
+    R.draw_polygon_outline(notch_poly, BLACK, 6*scale)
     
     # 1. Cherries
     R.fill_ellipse(200*scale, 500*scale, 15*scale, 15*scale, CHERRY_RED)
@@ -175,15 +219,24 @@ def draw_scene():
     R.fill_ellipse(320*scale, 640*scale, 10*scale, 10*scale, BLACK)
     R.fill_ellipse(420*scale, 640*scale, 10*scale, 10*scale, BLACK)
     
+    # 6. Hiding slice
+    # Large wedge: 150px tall (600 to 750), 110px wide (850 to 960)
+    # Pink top + cream/sponge
+    slice_poly = [(850*scale, 600*scale), (960*scale, 600*scale), (960*scale, 750*scale), (850*scale, 750*scale)]
+    R.fill_polygon(slice_poly, CAKE_PINK)
+    R.fill_rect(850*scale, 650*scale, 110*scale, 20*scale, (255, 230, 180)) # Sponge
+    R.draw_polygon_outline(slice_poly, BLACK, 6*scale)
+    
+    # Eye
+    R.fill_ellipse(900*scale, 650*scale, 25*scale, 25*scale, WHITE)
+    R.fill_ellipse(890*scale, 650*scale, 10*scale, 10*scale, BLACK) # Looking left
+    R.draw_ellipse_outline(900*scale, 650*scale, 25*scale, 25*scale, BLACK, 6*scale)
+
     # 5. Milk Bottle
     R.fill_rect(800*scale, 470*scale, 95*scale, 290*scale, WHITE)
     R.fill_rect(800*scale, 500*scale, 95*scale, 30*scale, BLUE)
     R.fill_rect(815*scale, 440*scale, 65*scale, 30*scale, BLUE)
-    
-    # 6. Hiding slice
-    R.fill_polygon([(850*scale, 700*scale), (950*scale, 700*scale), (900*scale, 750*scale)], CAKE_PINK)
-    R.fill_ellipse(900*scale, 720*scale, 15*scale, 15*scale, WHITE)
-    R.fill_ellipse(900*scale, 720*scale, 8*scale, 8*scale, BLACK)
+    R.draw_rect_outline(800*scale, 470*scale, 95*scale, 290*scale, BLACK, 6*scale)
     
     # Footprints
     foot_x = 600
