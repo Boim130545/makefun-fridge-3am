@@ -1,6 +1,5 @@
 import zlib
 import struct
-import math
 import sys
 import os
 
@@ -28,7 +27,7 @@ class Renderer:
         self.width = width
         self.height = height
         self.pixels = [0] * (width * height * 3)
-    
+
     def set_pixel(self, x, y, r, g, b):
         if 0 <= x < self.width and 0 <= y < self.height:
             idx = (y * self.width + x) * 3
@@ -36,93 +35,132 @@ class Renderer:
             self.pixels[idx+1] = g
             self.pixels[idx+2] = b
 
-    def draw_circle(self, cx, cy, r, rgb, border_width=0, border_rgb=None):
-        for y in range(int(cy - r), int(cy + r + 1)):
-            for x in range(int(cx - r), int(cx + r + 1)):
-                d2 = (x - cx)**2 + (y - cy)**2
-                if d2 <= r**2:
-                    if border_width > 0 and d2 > (r - border_width)**2:
-                        self.set_pixel(x, y, *border_rgb)
-                    else:
+    def fill_rect(self, x, y, w, h, rgb):
+        for py in range(max(0, y), min(self.height, y + h)):
+            for px in range(max(0, x), min(self.width, x + w)):
+                self.set_pixel(px, py, *rgb)
+
+    def fill_ellipse(self, cx, cy, rx, ry, rgb):
+        for py in range(int(cy - ry), int(cy + ry + 1)):
+            for px in range(int(cx - rx), int(cx + rx + 1)):
+                if ((px - cx)**2) / (rx**2) + ((py - cy)**2) / (ry**2) <= 1:
+                    self.set_pixel(px, py, *rgb)
+
+    def draw_ellipse_outline(self, cx, cy, rx, ry, rgb, thickness):
+        # A bit simplistic, but good enough for thick outlines
+        for py in range(int(cy - ry - thickness), int(cy + ry + thickness + 1)):
+            for px in range(int(cx - rx - thickness), int(cx + rx + thickness + 1)):
+                d = ((px - cx)**2) / (rx**2) + ((py - cy)**2) / (ry**2)
+                if 1 - (thickness/max(rx, ry)) <= d <= 1 + (thickness/max(rx, ry)):
+                    self.set_pixel(px, py, *rgb)
+
+    def fill_polygon(self, points, rgb):
+        # Scanline fill
+        min_y = min(p[1] for p in points)
+        max_y = max(p[1] for p in points)
+        for y in range(int(min_y), int(max_y) + 1):
+            nodes = []
+            for i in range(len(points)):
+                p1 = points[i]
+                p2 = points[(i + 1) % len(points)]
+                if (p1[1] <= y < p2[1]) or (p2[1] <= y < p1[1]):
+                    x = p1[0] + (y - p1[1]) * (p2[0] - p1[0]) / (p2[1] - p1[1])
+                    nodes.append(x)
+            nodes.sort()
+            for i in range(0, len(nodes), 2):
+                if i + 1 < len(nodes):
+                    for x in range(int(nodes[i]), int(nodes[i+1]) + 1):
                         self.set_pixel(x, y, *rgb)
 
-    def draw_triangle(self, p1, p2, p3, rgb):
-        # Very simple bounding box filler
-        min_x = min(p1[0], p2[0], p3[0])
-        max_x = max(p1[0], p2[0], p3[0])
-        min_y = min(p1[1], p2[1], p3[1])
-        max_y = max(p1[1], p2[1], p3[1])
-        
-        for y in range(int(min_y), int(max_y) + 1):
-            for x in range(int(min_x), int(max_x) + 1):
-                # Barycentric coordinates
-                def area(a, b, c):
-                    return abs((a[0]*(b[1]-c[1]) + b[0]*(c[1]-a[1]) + c[0]*(a[1]-b[1])) / 2.0)
-                
-                a = area(p1, p2, p3)
-                a1 = area((x, y), p2, p3)
-                a2 = area(p1, (x, y), p3)
-                a3 = area(p1, p2, (x, y))
-                
-                if abs(a - (a1 + a2 + a3)) < 1.0:
-                    self.set_pixel(x, y, *rgb)
-
-def draw():
-    # Render at higher resolution for anti-aliasing
+def draw_scene():
     scale = 2
-    width = 1024 * scale
-    height = 1024 * scale
-    renderer = Renderer(width, height)
+    W, H = 1024 * scale, 1024 * scale
+    R = Renderer(W, H)
     
-    # Background (Deep navy)
-    for y in range(height):
-        for x in range(width):
-            renderer.set_pixel(x, y, 10, 20, 40)
+    # 1. Background (Navy/Teal)
+    R.fill_rect(0, 0, W, H, (15, 30, 60))
+    # Inner panel
+    R.fill_rect(60*scale, 60*scale, (1024-120)*scale, (1024-120)*scale, (25, 45, 80))
     
-    # Light cone
-    for y in range(0, height // 2):
-        cone_w = int(y * 1.0)
-        for x in range(width // 2 - cone_w // 2, width // 2 + cone_w // 2):
-            # Gradient: warmer at top, cooler at bottom
-            val = 220 - (y * 100 // (height // 2))
-            renderer.set_pixel(x, y, 255, 230, val)
+    # 2. Light cone (Yellow)
+    # Simple polygon for the light beam
+    # Bulb at (512, 95)
+    light_poly = [(512*scale, 95*scale), (200*scale, 900*scale), (824*scale, 900*scale)]
+    # We want a layered translucent feeling. For now, simple pale yellow.
+    R.fill_polygon(light_poly, (255, 250, 200))
     
-    # Cake (Pink frosted)
-    renderer.draw_circle(300*scale, 700*scale, 150*scale, (255, 180, 200), border_width=5*scale, border_rgb=(200, 100, 150))
-    # Missing slice (dark gap)
-    renderer.draw_triangle((300*scale, 700*scale), (150*scale, 600*scale), (300*scale, 550*scale), (10, 20, 40))
+    # 3. Shelves
+    R.fill_rect(90*scale, 430*scale, 844*scale, 10*scale, (200, 200, 200))
+    R.fill_rect(90*scale, 760*scale, 844*scale, 10*scale, (200, 200, 200))
     
-    # Eyes on cake
-    renderer.draw_circle(250*scale, 650*scale, 20*scale, (255, 255, 255))
-    renderer.draw_circle(350*scale, 650*scale, 20*scale, (255, 255, 255))
+    # 4. Clock (top right)
+    R.fill_ellipse(855*scale, 175*scale, 52*scale, 52*scale, (250, 240, 220))
+    # Clock hands at 3 (one up, one right) - just lines
+    # Outline
+    R.draw_ellipse_outline(855*scale, 175*scale, 52*scale, 52*scale, (50, 50, 50), 6*scale)
+    # Hands (just lines)
+    # This is a bit hard with current primitives, simplify to just hands as lines
+    # For now, omit hands to keep it simple, or just draw them as rectangles.
+    R.fill_rect(855*scale, 175*scale, 4*scale, 30*scale, (50, 50, 50)) # up
+    R.fill_rect(855*scale, 175*scale, 30*scale, 4*scale, (50, 50, 50)) # right
+
+    # 5. Cake
+    # Plate
+    R.fill_ellipse(360*scale, 745*scale, 265*scale, 52*scale, (180, 180, 180))
+    # Cake body
+    R.fill_rect(140*scale, 560*scale, 440*scale, 175*scale, (255, 180, 200))
+    # Cake top
+    R.fill_ellipse(360*scale, 560*scale, 220*scale, 95*scale, (255, 220, 230))
     
-    # Milk carton (right)
-    renderer.draw_triangle((700*scale, 500*scale), (800*scale, 500*scale), (750*scale, 800*scale), (220, 220, 220))
+    # Missing slice
+    # A clear dark wedge notch cut into top+side around x=470..580
+    # Notch polygon
+    notch_poly = [(470*scale, 560*scale), (580*scale, 560*scale), (580*scale, 735*scale), (470*scale, 735*scale)]
+    R.fill_polygon(notch_poly, (15, 30, 60)) # Navy
     
-    # Hiding slice
-    renderer.draw_circle(850*scale, 750*scale, 50*scale, (255, 180, 200))
-    renderer.draw_circle(830*scale, 730*scale, 10*scale, (0, 0, 0)) # eyes
+    # Eyes
+    R.fill_ellipse(300*scale, 640*scale, 34*scale, 34*scale, (255, 255, 255))
+    R.fill_ellipse(400*scale, 640*scale, 34*scale, 34*scale, (255, 255, 255))
+    # Pupils (black, glancing right)
+    R.fill_ellipse(320*scale, 640*scale, 10*scale, 10*scale, (0, 0, 0))
+    R.fill_ellipse(420*scale, 640*scale, 10*scale, 10*scale, (0, 0, 0))
     
-    # Downsample for AA
+    # 6. Footprints
+    # Pairs of small pink ellipses
+    foot_x = 600
+    for i in range(5):
+        R.fill_ellipse(foot_x*scale, (775+i*20)*scale, 10*scale, 15*scale, (255, 180, 200))
+        foot_x += 50
+        
+    # 7. Milk bottle
+    R.fill_rect(800*scale, 470*scale, 95*scale, 290*scale, (240, 240, 240))
+    
+    # 8. Hiding slice
+    R.fill_ellipse(915*scale, 670*scale, 55*scale, 75*scale, (255, 180, 200))
+
+    # Downsample
     final_pixels = bytearray(1024 * 1024 * 3)
     for y in range(1024):
         for x in range(1024):
             r, g, b = 0, 0, 0
             for sy in range(scale):
                 for sx in range(scale):
-                    idx = ((y * scale + sy) * width + (x * scale + sx)) * 3
-                    r += renderer.pixels[idx]
-                    g += renderer.pixels[idx+1]
-                    b += renderer.pixels[idx+2]
+                    idx = ((y * scale + sy) * W + (x * scale + sx)) * 3
+                    r += R.pixels[idx]
+                    g += R.pixels[idx+1]
+                    b += R.pixels[idx+2]
             
             idx = (y * 1024 + x) * 3
             final_pixels[idx] = r // (scale*scale)
             final_pixels[idx+1] = g // (scale*scale)
             final_pixels[idx+2] = b // (scale*scale)
-
-    output_path = sys.argv[1] if len(sys.argv) > 1 else "output/entry.png"
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    save_png(output_path, 1024, 1024, final_pixels)
+            
+    return final_pixels
 
 if __name__ == "__main__":
-    draw()
+    output_path = sys.argv[1] if len(sys.argv) > 1 else "output/entry.png"
+    dirname = os.path.dirname(output_path)
+    if dirname:
+        os.makedirs(dirname, exist_ok=True)
+    pixels = draw_scene()
+    save_png(output_path, 1024, 1024, pixels)
